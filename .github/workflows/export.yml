@@ -2,7 +2,7 @@ name: export a song
 on:
   workflow_dispatch:
     inputs:
-      id: {description: "song id (12 characters)", required: true}
+      id: {description: "song id (12 characters), or beats", required: true}
 permissions: {}
 jobs:
   export:
@@ -14,8 +14,11 @@ jobs:
       SONG: ${{ inputs.id }}
     steps:
       - run: |
-          [[ "$SONG" =~ ^[0-9a-f]{12}$ ]] || exit 1
           pip install -q modal==1.7.1
+          if [ "$SONG" = beats ]; then  # only the hit times of every song, no audio
+            mkdir out; for d in $(modal volume ls daf-songs /s | grep -oE '[0-9a-f]{12}' | sort -u); do modal volume get daf-songs "/s/$d/meta.json" "out/$d.json" || true; done; exit 0
+          fi
+          [[ "$SONG" =~ ^[0-9a-f]{12}$ ]] || exit 1
           mkdir out && for f in meta.json voice.m4a daf.m4a light.m4a; do modal volume get daf-songs "/s/$SONG/$f" "out/$f"; done
       - uses: actions/upload-artifact@v4
         with: {name: song, path: out, retention-days: 1}
