@@ -1,6 +1,7 @@
 """موقع «دف» على السيرفر: دخول بكلمة سر، رفع، ومكتبة محفوظة. المعالجة نفسها في modal_app.py"""
 import hashlib, hmac, json, os, re, secrets, shutil, time, unicodedata, urllib.parse
 from pathlib import Path
+import flags
 from bottle import Bottle, HTTPResponse, redirect, request, response, static_file
 
 AUDIO = {".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg", ".opus", ".mp4", ".mov", ".webm", ".mkv"}
@@ -15,9 +16,9 @@ def title(name):
 
 
 def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secure=True):
-    """root: the lasting disk. jobs: a dict that the worker can also write. start(id, src, title): hand a song to the worker"""
-    root, site, app = Path(root), Path(site), Bottle(); songs_dir, inbox, auth = root / "s", root / "in", root / "auth.json"
-    for d in (songs_dir, inbox): d.mkdir(parents=True, exist_ok=True)
+    """root: the lasting disk. jobs: a dict that the worker can also write. start(step, id, src, title): hand a song to the worker, to listen or to make"""
+    root, site, app = Path(root), Path(site), Bottle(); songs_dir, inbox, review, auth = root / "s", root / "in", root / "r", root / "auth.json"
+    for d in (songs_dir, inbox, review): d.mkdir(parents=True, exist_ok=True)
     tries = []; app.catchall = True
 
     def fail(m, code=400): return HTTPResponse(json.dumps({"error": m}, ensure_ascii=False), code, {"Content-Type": "application/json"})
@@ -91,10 +92,14 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
     @app.get("/api/songs")
     def songs():
         response.headers["Cache-Control"] = "no-store"; now = time.time(); waiting = {k: j for k, j in dict(jobs.items()).items()}
-        if any(j["state"] == "done" and not (songs_dir / j["song"] / "meta.json").exists() for j in waiting.values()): reload()
+        there = lambda i: (songs_dir / i / "meta.json").exists() or (review / f"{i}.json").exists()
+        if any(j["state"] == "done" and not there(j["song"]) for j in waiting.values()): reload()
         out = []
         for f in songs_dir.glob("*/meta.json"): m = json.loads(f.read_text(encoding="utf8")); out.append(dict(id=m["id"], title=m["title"], bpm=m["bpm"], length=m["length"], state="done", at=m["at"]))
-        have = {s["id"] for s in out}; show = []
+        have = {s["id"] for s in out}; show = []; busy = {k for k, j in waiting.items() if j["state"] in ("wait", "work")}
+        for f in review.glob("*.json"):
+            r = json.loads(f.read_text(encoding="utf8"))
+            if r["id"] not in have: have.add(r["id"]); r["id"] in busy or show.append(dict(id=r["id"], title=r["title"], at=r["at"], state="review", flags=sum(bool(flags.mark(x[2])) for x in r["lines"])))
         for k, j in waiting.items():
             if j["state"] == "done":
                 if j["song"] in have: jobs.pop(k, None)
@@ -103,10 +108,10 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
             else: show.append(j | dict(id=k))
         return {"songs": sorted(show, key=lambda j: -j["at"]) + sorted(out, key=lambda s: -s["at"])}
 
-    def queue(i, src, t):
+    def queue(i, src, t, step="listen"):
         j = jobs.get(i)
         if j and j["state"] in ("wait", "work") and time.time() - j["at"] < STALE: return {"id": i}
-        jobs[i] = dict(title=t, state="wait", step="مستنية دورها", at=time.time()); start(i, src, t); return {"id": i}
+        jobs[i] = dict(title=t, state="wait", step="مستنية دورها", at=time.time()); start(step, i, src, t); return {"id": i}
 
     @app.post("/api/songs")
     def upload():
@@ -123,12 +128,48 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
             while b := body.read(1 << 20): f.write(b); h.update(b)
         i = h.hexdigest()[:12]
         if (songs_dir / i / "meta.json").exists(): tmp.unlink(); return {"id": i, "have": True}
+        if (review / f"{i}.json").exists(): tmp.unlink(); return {"id": i, "review": True}
         dst = inbox / f"{i}{ext}"; shutil.move(tmp, dst); commit(); return queue(i, dst.name, title(name))
 
     @app.delete(f"/api/jobs/{ID}")
     def dismiss(i):
         if (jobs.get(i) or {}).get("state") == "fail": jobs.pop(i, None)
         return {}
+
+    def pending(i):
+        f = review / f"{i}.json"
+        if not f.exists(): reload()
+        return json.loads(f.read_text(encoding="utf8")) if f.exists() else None
+
+    @app.get(f"/api/review/{ID}")
+    def words(i):
+        r = pending(i); response.headers["Cache-Control"] = "no-store"
+        if not r: return fail("الأغنية دي مش في المراجعة", 404)
+        return dict(id=i, title=r["title"], length=r["length"], why=flags.WHY, lines=[dict(t=a, e=b, x=x, m=flags.mark(x)) for a, b, x in r["lines"]])
+
+    @app.get(f"/r/{ID}.m4a")
+    def listen(i):
+        if not (review / f"{i}.m4a").exists(): reload()
+        r = static_file(f"{i}.m4a", str(review)); r.set_header("Cache-Control", "private, no-cache"); return r
+
+    @app.post(f"/api/review/{ID}")
+    def approve(i):
+        r = pending(i)
+        if not r: return fail("الأغنية دي مش في المراجعة", 404)
+        return queue(i, r["src"], r["title"], "make")
+
+    @app.delete(f"/api/review/{ID}")
+    def reject(i):
+        r = pending(i)
+        if (jobs.get(i) or {}).get("state") in ("wait", "work"): return fail("الدف بيتركب دلوقتي. استنى لما يخلص وامسحها")
+        if r:
+            for f in (inbox / r["src"], review / f"{i}.m4a", review / f"{i}.json"): f.unlink(missing_ok=True)
+            commit()
+        jobs.pop(i, None); return {}
+
+    @app.delete(f"/api/songs/{ID}")
+    def erase(i):
+        shutil.rmtree(songs_dir / i, ignore_errors=True); commit(); return {}
 
     @app.get(f"/s/{ID}/<f:re:(meta.json|(voice|daf|light|original).m4a)>")
     def part(i, f):
