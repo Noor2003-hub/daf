@@ -1,0 +1,12 @@
+demucs==4.1.0
+beat-this
+librosa
+numpy
+scipy
+soundfile
+torchcodec
+pedalboard
+pyloudnorm
+bottle
+yt-dlp[default]
+deno
