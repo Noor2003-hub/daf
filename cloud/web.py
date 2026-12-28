@@ -87,8 +87,8 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
         html = (site / "index.html").read_text(encoding="utf8"); a = '<html lang="ar" dir="rtl">'; assert html.count(a) == 1
         response.content_type = "text/html; charset=utf-8"; response.headers["Cache-Control"] = "no-cache"; return html.replace(a, a[:-1] + ' class="online cloud">')
 
-    @app.get("/lame.js")
-    def lame(): return static_file("lame.js", str(site))
+    @app.get("/<f:re:lame.js|clap.js|claps.wav>")
+    def asset(f): r = static_file(f, str(site)); r.set_header("Cache-Control", "no-cache"); return r
 
     @app.get("/api/songs")
     def songs():
@@ -96,8 +96,8 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
         # the disk seen here can be older than the worker's: a job leaves only once its own result is in sight
         there = lambda j: (songs_dir / j["song"] / "meta.json").exists() if j.get("made") else (review / f"{j['song']}.json").exists()
         if any(j["state"] == "done" for j in waiting.values()): reload()
-        out = []; score = stars()
-        for f in songs_dir.glob("*/meta.json"): m = json.loads(f.read_text(encoding="utf8")); out.append(dict(id=m["id"], title=m["title"], bpm=m["bpm"], length=m["length"], state="done", at=m["at"], stars=score.get(m["id"], 0)))
+        out = []; score = stars(); hands = claps()
+        for f in songs_dir.glob("*/meta.json"): m = json.loads(f.read_text(encoding="utf8")); out.append(dict(id=m["id"], title=m["title"], bpm=m["bpm"], length=m["length"], state="done", at=m["at"], stars=score.get(m["id"], 0), clap=m["id"] in hands))
         have = {s["id"] for s in out}; show = []; busy = {k for k, j in waiting.items() if j["state"] in ("wait", "work") or j.get("made")}
         for f in review.glob("*.json"):
             r = json.loads(f.read_text(encoding="utf8"))
@@ -181,6 +181,18 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
             s = stars(); s.pop(i, None)
             if n: s[i] = n
             t = rated.with_suffix(".tmp"); t.write_text(json.dumps(s)); t.rename(rated); commit()
+        return {}
+
+    clapped = root / "clap.json"; claps = lambda: json.loads(clapped.read_text()) if clapped.exists() else {}
+
+    @app.post(f"/api/songs/{ID}/clap")
+    def clap(i):
+        on = (request.json or {}).get("on") is True
+        if not (songs_dir / i / "meta.json").exists(): return fail("الأغنية دي مش في المكتبة", 404)
+        with writing:
+            c = claps(); c.pop(i, None)
+            if on: c[i] = True
+            t = clapped.with_suffix(".tmp"); t.write_text(json.dumps(c)); t.rename(clapped); commit()
         return {}
 
     def note(r):
