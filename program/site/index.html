@@ -70,11 +70,11 @@ mark,.key i{color:var(--ink);border-radius:5px;padding:0 5px}.w{background:#ffb3
 <div class="ab" role="group" aria-label="قارن"><button id="A" aria-pressed="true">الدف</button><button id="B" aria-pressed="false">الأصل</button></div></div>
 <div class="score"><canvas id="score" tabindex="0" role="slider" aria-label="مكانك في الأغنية" aria-valuemin="0"></canvas>
 <div class="legend"><span><i style="width:13px;height:13px;background:var(--yellow)"></i>دم</span><span><i style="width:10px;height:10px;background:var(--white)"></i>تك</span><span><i style="width:6px;height:6px;background:var(--soft)"></i>خفيفة</span><span>الفراغ سكتة</span></div></div>
-<div class="mix"><label>علو الدف<input type="range" id="lv" min="-12" max="8" step="0.5" value="0"></label><label>الضربات الخفيفة<input type="range" id="lt" min="0" max="2" step="0.05" value="1"></label><button id="save">نزّل MP3</button><button id="erase">امسح الأغنية</button></div></div></main>
+<div class="mix"><label><span>علو الدف <output id="lvn" for="lv"></output></span><input type="range" id="lv" min="-12" max="24" step="1" value="0"></label><label>الضربات الخفيفة<input type="range" id="lt" min="0" max="2" step="0.05" value="1"></label><button id="save">نزّل MP3</button><button id="erase">امسح الأغنية</button></div></div></main>
 <script>
 const $=i=>document.getElementById(i),C=getComputedStyle(document.documentElement),col=n=>C.getPropertyValue('--'+n).trim(),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const mmss=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'),dB=x=>10**(x/20);
-let ctx,G,song,buf={},src=[],playing=false,from=0,t0=0,side='A',token=0,songs=[],timer,rev;
+let ctx,G,out,song,buf={},src=[],playing=false,from=0,t0=0,side='A',token=0,songs=[],timer,rev;
 const CLOUD=document.documentElement.classList.contains('cloud'),ONLINE=document.documentElement.classList.contains('online'),part=(id,f)=>ONLINE?`s/${id}/${f.replace('.flac','.m4a')}`:`/api/songs/${id}/${f}`;
 const api=async(u,o)=>{if(o)o.headers={...o.headers,'X-Daf':'1'};const r=await fetch(u,o);if(r.status==401&&CLOUD){location.replace('/login');throw Error('')}const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'حصلت مشكلة، جرب تاني');return j};
 // library
@@ -124,8 +124,9 @@ async function open_(id){const me=++token;stop();$('raudio').pause();rev=null;fr
  document.querySelectorAll('.song').forEach(b=>b.setAttribute('aria-current',b.dataset.id==id));$('score').setAttribute('aria-valuemax',Math.round(song.length));size();draw(true)}
 const load=async n=>{const id=song.id;if(!buf[n]){const b=await(await fetch(part(id,n+'.flac'))).arrayBuffer();buf[n]=ctx.decodeAudioData(b)}return buf[n]};
 const limiter=c=>new DynamicsCompressorNode(c,{threshold:-5,knee:4,ratio:14,attack:.002,release:.09});
-function graph(){if(ctx)return;if(navigator.audioSession)navigator.audioSession.type='playback';ctx=new AudioContext({sampleRate:44100});const lim=limiter(ctx);lim.connect(ctx.destination);G={};for(const n of['voice','daf','light','original']){G[n]=ctx.createGain();G[n].connect(lim)}}
-function levels(){if(!G||!song)return;const on=side=='A',g=song.gain,d=dB(+$('lv').value),v={voice:on*g,daf:on*g*d,light:on*g*d*$('lt').value,original:!on*song.ogain};for(const n in v)G[n].gain.setTargetAtTime(v[n],ctx.currentTime,.012)}
+function graph(){if(ctx)return;if(navigator.audioSession)navigator.audioSession.type='playback';ctx=new AudioContext({sampleRate:44100});const lim=limiter(ctx);G={};out=ctx.createGain();lim.connect(out).connect(ctx.destination);for(const n of['voice','daf','light','original']){G[n]=ctx.createGain();G[n].connect(lim)}}
+function levels(){if(!G||!song)return;const on=side=='A',g=song.gain,d=dB(+$('lv').value),v={voice:on*g*under(),daf:on*g*d,light:on*g*d*$('lt').value,original:!on*song.ogain};for(const n in v)G[n].gain.setTargetAtTime(v[n],ctx.currentTime,.012);out.gain.setTargetAtTime(on?dB(-.15*Math.max(0,+$('lv').value-6)):1,ctx.currentTime,.012)}  // the limiter lets hard hits past full scale
+const under=()=>dB(-.6*Math.max(0,+$('lv').value-6)),told=()=>{const v=+$('lv').value;$('lvn').textContent=v?(v>0?'+':'−')+Math.abs(v):'عادي'};told();
 const pos=()=>playing?Math.min(from+Math.max(0,ctx.currentTime-t0),song.length):from;
 async function play(){if(!song)return;graph();ctx.resume();const me=++token,names=['voice','daf','light',...(side=='B'||buf.original?['original']:[])];$('play').disabled=true;
  try{const b=await Promise.all(names.map(load));if(me!=token)return;levels();if(from>=song.length-.1)from=0;t0=ctx.currentTime+.06;src=b.map((x,i)=>{const s=new AudioBufferSourceNode(ctx,{buffer:x});s.connect(G[names[i]]);s.start(t0,from);return s});playing=true;ico()}
@@ -136,12 +137,12 @@ const toggle=()=>playing?(token++,stop()):play();$('play').onclick=toggle;
 function seek(t){const was=playing;token++;stop();from=Math.max(0,Math.min(t,song.length));was?play():draw(true)}
 function ab(){$('A').setAttribute('aria-pressed',side=='A');$('B').setAttribute('aria-pressed',side=='B')}
 async function pick(s){side=s;ab();if(s=='B'&&playing&&!buf.original){const id=song.id,b=await load('original');if(!playing||song.id!=id)return;const at=ctx.currentTime+.05,n=new AudioBufferSourceNode(ctx,{buffer:b});n.connect(G.original);n.start(at,from+at-t0);src.push(n)}levels()}
-$('A').onclick=()=>pick('A');$('B').onclick=()=>pick('B');$('lv').oninput=$('lt').oninput=levels;
+$('A').onclick=()=>pick('A');$('B').onclick=()=>pick('B');$('lv').oninput=$('lt').oninput=()=>{told();levels()};
 addEventListener('keydown',e=>{if(!song||/INPUT|BUTTON/.test(e.target.tagName))return;if(e.code=='Space'){e.preventDefault();toggle()}if(e.key=='ArrowRight'){e.preventDefault();seek(pos()+5)}if(e.key=='ArrowLeft'){e.preventDefault();seek(pos()-5)}});
 let drag=false;const sx=e=>{const r=$('score').getBoundingClientRect();seek((e.clientX-r.left)/r.width*song.length)};$('score').onpointerdown=e=>sx(e);
 // online there is no engine behind the page: mix and encode here, with the levels on screen
 async function mp3(){graph();const g=song.gain,d=dB(+$('lv').value),lt=+$('lt').value,[v,m,k]=await Promise.all(['voice','daf','light'].map(load)),o=new OfflineAudioContext(2,v.length,44100),lim=limiter(o);lim.connect(o.destination);
- for(const[b,x]of[[v,g],[m,g*d],[k,g*d*lt]]){const s=new AudioBufferSourceNode(o,{buffer:b}),n=new GainNode(o,{gain:x});s.connect(n).connect(lim);s.start()}
+ for(const[b,x]of[[v,g*under()],[m,g*d],[k,g*d*lt]]){const s=new AudioBufferSourceNode(o,{buffer:b}),n=new GainNode(o,{gain:x});s.connect(n).connect(lim);s.start()}
  const r=await o.startRendering(),L=r.getChannelData(0),R=r.getChannelData(1);let pk=0;for(let i=0;i<L.length;i++)pk=Math.max(pk,Math.abs(L[i]),Math.abs(R[i]));
  const lame=await(await fetch('lame.js')).text(),w=new Worker(URL.createObjectURL(new Blob([lame,`;onmessage=({data:[L,R,g]})=>{const q=x=>{const y=new Int16Array(x.length);for(let i=0;i<x.length;i++)y[i]=Math.max(-32768,Math.min(32767,x[i]*g*32767));return y},l=q(L),r=q(R),e=new lamejs.Mp3Encoder(2,44100,192),o=[];for(let i=0;i<l.length;i+=1152)o.push(new Uint8Array(e.encodeBuffer(l.subarray(i,i+1152),r.subarray(i,i+1152))));o.push(new Uint8Array(e.flush()));postMessage(new Blob(o,{type:'audio/mpeg'}))}`],{type:'text/javascript'})));
  return new Promise((ok,no)=>{w.onmessage=e=>{ok(e.data);w.terminate()};w.onerror=no;w.postMessage([L,R,Math.min(1,.88/pk)])})}

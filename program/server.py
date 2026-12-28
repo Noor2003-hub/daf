@@ -111,7 +111,7 @@ def mix(i):
     f = DATA / i / "meta.json"
     if not f.exists(): return fail("الأغنية مش موجودة", 404)
     m = json.loads(f.read_text()); num = lambda k, d, lo, hi: min(max(float(request.query.get(k) or d), lo), hi)
-    try: lv, lt = num("daf", 0, -30, 12), num("light", 1, 0, 3)
+    try: lv, lt = num("daf", 0, -30, 24), num("light", 1, 0, 3)
     except ValueError: return fail("قيمة غلط")
     import daf
     with lock: out = daf.master(dict(v=daf.load(f.parent / "voice.flac"), main=daf.load(f.parent / "daf.flac"), ka=daf.load(f.parent / "light.flac")), lv, lt); dst = f.parent / "mix.mp3"; daf.save(out, dst); body = dst.read_bytes()
