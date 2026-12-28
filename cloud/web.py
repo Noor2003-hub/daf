@@ -87,7 +87,7 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
         html = (site / "index.html").read_text(encoding="utf8"); a = '<html lang="ar" dir="rtl">'; assert html.count(a) == 1
         response.content_type = "text/html; charset=utf-8"; response.headers["Cache-Control"] = "no-cache"; return html.replace(a, a[:-1] + ' class="online cloud">')
 
-    @app.get("/<f:re:lame.js|clap.js|claps.wav>")
+    @app.get("/<f:re:lame.js|clap.js|claps.wav|seq.js|kit.flac>")
     def asset(f): r = static_file(f, str(site)); r.set_header("Cache-Control", "no-cache"); return r
 
     @app.get("/api/songs")
@@ -97,7 +97,7 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
         there = lambda j: (songs_dir / j["song"] / "meta.json").exists() if j.get("made") else (review / f"{j['song']}.json").exists()
         if any(j["state"] == "done" for j in waiting.values()): reload()
         out = []; score = stars(); hands = claps(); trims = cuts()
-        for f in songs_dir.glob("*/meta.json"): m = json.loads(f.read_text(encoding="utf8")); out.append(dict(id=m["id"], title=m["title"], bpm=m["bpm"], length=m["length"] if m["id"] not in trims else trims[m["id"]][1] - trims[m["id"]][0], cut=trims.get(m["id"]), state="done", at=m["at"], stars=score.get(m["id"], 0), clap=m["id"] in hands))
+        for f in songs_dir.glob("*/meta.json"): m = json.loads(f.read_text(encoding="utf8")); out.append(dict(id=m["id"], title=m["title"], bpm=m["bpm"], length=m["length"] if m["id"] not in trims else trims[m["id"]][1] - trims[m["id"]][0], cut=trims.get(m["id"]), edited=(f.parent / "edit.json").exists(), state="done", at=m["at"], stars=score.get(m["id"], 0), clap=m["id"] in hands))
         have = {s["id"] for s in out}; show = []; busy = {k for k, j in waiting.items() if j["state"] in ("wait", "work") or j.get("made")}
         for f in review.glob("*.json"):
             r = json.loads(f.read_text(encoding="utf8"))
@@ -209,6 +209,29 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
             c = cuts(); c.pop(i, None)
             if not whole and (a > .05 or b < full - .05): c[i] = [round(a, 2), round(min(b, full), 2)]
             t = trimmed.with_suffix(".tmp"); t.write_text(json.dumps(c)); t.rename(trimmed); commit()
+        return {}
+
+    @app.get(f"/api/songs/{ID}/edit")
+    def edited(i):
+        f = songs_dir / i / "edit.json"; response.headers["Cache-Control"] = "no-store"; return json.loads(f.read_text()) if f.exists() else {}
+
+    @app.post(f"/api/songs/{ID}/edit")
+    def edit(i):
+        """hits placed by hand. The song's own list in meta.json is never touched"""
+        j, d = request.json or {}, songs_dir / i
+        if not (d / "meta.json").exists(): return fail("الأغنية دي مش في المكتبة", 404)
+        full = json.loads((d / "meta.json").read_text(encoding="utf8"))["length"]; num = lambda x: type(x) in (int, float); out = {}
+        h, c = j.get("hits"), j.get("claps")
+        if h is not None:
+            if not (type(h) is list and len(h) <= 6000 and all(type(x) is list and len(x) == 3 and all(map(num, x)) and 0 <= x[0] <= full and x[1] in (0, 1, 2) and 0 < x[2] <= 3 for x in h)): return fail("التعديل مش مظبوط")
+            out["hits"] = sorted([round(t, 4), int(k), round(v, 3)] for t, k, v in h)
+        if c is not None:
+            if not (type(c) is list and len(c) <= 4000 and all(num(t) and 0 <= t <= full for t in c)): return fail("التعديل مش مظبوط")
+            out["claps"] = sorted(round(t, 4) for t in c)
+        with writing:
+            if out: t = d / "edit.tmp"; t.write_text(json.dumps(out)); t.rename(d / "edit.json")
+            else: (d / "edit.json").unlink(missing_ok=True)
+            commit()
         return {}
 
     def note(r):
