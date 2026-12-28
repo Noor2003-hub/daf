@@ -45,26 +45,45 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
     def headers():
         for k, v in {"X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff"}.items(): response.headers[k] = v
 
+    page = lambda mode: (Path(__file__).parent / "login.html").read_text(encoding="utf8").replace("__MODE__", mode)
+
     @app.get("/login")
     def login_page():
         response.content_type = "text/html; charset=utf-8"; response.headers["Cache-Control"] = "no-store"
-        return (Path(__file__).parent / "login.html").read_text(encoding="utf8").replace("__MODE__", "enter" if creds() else "create")
+        reload(); return page("enter" if creds() else "create")  # reload: the owner may have just reset it
+
+    @app.get("/password")
+    def password_page():
+        response.content_type = "text/html; charset=utf-8"; response.headers["Cache-Control"] = "no-store"; return page("change")
+
+    def fresh(pw):  # a new key too, so every other device has to sign in again
+        salt = secrets.token_hex(16); c = dict(salt=salt, hash=scrypt(pw, salt), key=secrets.token_hex(32)); auth.write_text(json.dumps(c)); commit(); return c
+
+    def check(c, pw):
+        now = time.time(); tries[:] = [t for t in tries if t > now - 600]
+        if len(tries) >= 10: return fail("محاولات كتير غلط. استنى 10 دقايق", 429)
+        if not hmac.compare_digest(scrypt(pw, c["salt"]), c["hash"]): tries.append(now); return fail("كلمة السر غلط", 403)
+
+    @app.post("/password")
+    def change():
+        j = request.json or {}; new = str(j.get("password", "")); bad = check(creds(), str(j.get("old", "")))
+        if bad: return bad
+        if len(new) < 8: return fail("اختار كلمة سر من 8 حروف على الأقل")
+        let_in(fresh(new)); return {}
 
     @app.post("/login")
     def login():
-        pw = str((request.json or {}).get("password", "")); c = creds(); now = time.time(); tries[:] = [t for t in tries if t > now - 600]
+        pw = str((request.json or {}).get("password", "")); c = creds()
         if c is None:
             if len(pw) < 8: return fail("اختار كلمة سر من 8 حروف على الأقل")
-            salt = secrets.token_hex(16); c = dict(salt=salt, hash=scrypt(pw, salt), key=secrets.token_hex(32)); auth.write_text(json.dumps(c)); commit()
-        else:
-            if len(tries) >= 10: return fail("محاولات كتير غلط. استنى 10 دقايق", 429)
-            if not hmac.compare_digest(scrypt(pw, c["salt"]), c["hash"]): tries.append(now); return fail("كلمة السر غلط", 403)
+            c = fresh(pw)
+        elif bad := check(c, pw): return bad
         let_in(c); return {}
 
     @app.get("/")
     def home():
-        page = (site / "index.html").read_text(encoding="utf8"); a = '<html lang="ar" dir="rtl">'; assert page.count(a) == 1
-        response.content_type = "text/html; charset=utf-8"; response.headers["Cache-Control"] = "no-cache"; return page.replace(a, a[:-1] + ' class="online cloud">')
+        html = (site / "index.html").read_text(encoding="utf8"); a = '<html lang="ar" dir="rtl">'; assert html.count(a) == 1
+        response.content_type = "text/html; charset=utf-8"; response.headers["Cache-Control"] = "no-cache"; return html.replace(a, a[:-1] + ' class="online cloud">')
 
     @app.get("/lame.js")
     def lame(): return static_file("lame.js", str(site))
