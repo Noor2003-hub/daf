@@ -26,40 +26,44 @@ def words(path, say):
 GHOSTS = ("نانسي قنقر", "اشتركوا في القناة", "اشترك في القناة", "ترجمة", "كلمات أغنية بالعامية المصرية", "Amara.org", "Thanks for watching")
 
 
-def listen(root, jobs, i, src, name, commit=lambda: None, hear=words):
-    """the first half: get the file, write down the words, and wait for a decision"""
-    from web import title
-    root = Path(root); at = jobs[i]["at"]; put = lambda **k: jobs.__setitem__(i, dict(title=name, at=at, state="work", step="بجهّز") | k); put(); link = src.startswith("http")
+def record(root, i, **k):
+    f = Path(root) / "r" / f"{i}.json"; r = json.loads(f.read_text(encoding="utf8")) | k
+    if k: t = f.with_suffix(".tmp"); t.write_text(json.dumps(r, ensure_ascii=False), encoding="utf8"); t.rename(f)
+    return r
+
+
+def audio(root, i, commit):
+    """the song's file, fetched from its link the first time it is needed"""
+    import daf
+    r = record(root, i)
+    if not r.get("src"):
+        daf.SONGS.mkdir(parents=True, exist_ok=True); f = daf.fetch(r["url"]); src = f"{i}{f.suffix.lower()}"; shutil.move(f, root / "in" / src); record(root, i, src=src); commit()
+        return root / "in" / src
+    return root / "in" / r["src"]
+
+
+def listen(root, jobs, i, name, commit=lambda: None, hear=words):
+    """the fallback when nobody has written the words down: hear them"""
+    root = Path(root); at = jobs[i]["at"]; put = lambda **k: jobs.__setitem__(i, dict(title=name, at=at, state="work", step="بجهّز") | k); put()
     try:
         import daf
         daf.say = lambda m: put(step=m)
-        if link:
-            daf.SONGS.mkdir(parents=True, exist_ok=True); f = daf.fetch(src); name = title(f.name); song = hashlib.sha1(f.read_bytes()).hexdigest()[:12]; put()
-            src = f"{song}{f.suffix.lower()}"
-            if (root / "s" / song / "meta.json").exists(): f.unlink(); put(state="done", song=song); return
-            shutil.move(f, root / "in" / src)
-        else: song = i
-        p, d = root / "in" / src, root / "r"; d.mkdir(exist_ok=True)
-        x = subprocess.run([daf.FF, "-v", "error", "-y", "-i", str(p), "-vn", "-ac", "1", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", str(d / f"{song}.m4a")], capture_output=True, text=True)
-        if x.returncode: raise RuntimeError("الملف مش مقروء")
-        lines, length = hear(d / f"{song}.m4a", daf.say)
-        (d / "tmp").write_text(json.dumps(dict(id=song, title=name, src=src, at=time.time(), length=length, lines=lines), ensure_ascii=False), encoding="utf8"); (d / "tmp").rename(d / f"{song}.json")
-        commit(); put(state="done", song=song)
-    except Exception as x: broke(x, link, put)
+        lines, length = hear(audio(root, i, commit), daf.say); record(root, i, lines=lines, length=length, by="heard", credit=""); commit(); put(state="done", song=i)
+    except Exception as x: broke(x, put)
 
 
-def broke(x, link, put):
+def broke(x, put):
     print("!!", repr(x), file=sys.stderr, flush=True); m = str(x)[:200]
-    if link and "يوتيوب" in m: m = "يوتيوب مابيسمحش بالتحميل من السيرفرات. ارفع ملف الأغنية نفسه"
+    if "يوتيوب" in m: m = "يوتيوب رفض التحميل من السيرفر. افتح الأغنية من القايمة وارفع ملفها"
     put(state="fail", step=m)
 
 
-def run(root, jobs, i, src, name, commit=lambda: None):
+def run(root, jobs, i, name, commit=lambda: None):
     root = Path(root); at = jobs[i]["at"]; put = lambda **k: jobs.__setitem__(i, dict(title=name, at=at, state="work", step="بجهّز") | k); put()
     try:
         import daf, pyloudnorm
         daf.say = lambda m: put(step=m)
-        p, song = root / "in" / src, i
+        p, song = audio(root, i, commit), i
         d = root / "s" / song
         if not (d / "meta.json").exists():
             b = daf.build(p, original=True); put(step="بحفظ"); d.mkdir(parents=True, exist_ok=True); pk = max(1, float(abs(b["orig"]).max()))
@@ -69,6 +73,6 @@ def run(root, jobs, i, src, name, commit=lambda: None):
             meta = dict(id=song, title=name, at=time.time(), bpm=round(b["bpm"], 1), length=b["v"].shape[1] / daf.SR, breaks=b["breaks"], gain=daf.db(-13 - lufs), ogain=daf.db(-13 - olufs) * pk,
                         hits=[[round(t, 4), k, round(x, 3)] for t, k, x in b["hits"]], bars=[round(t, 4) for t in b["bars"]])
             (d / "meta.tmp").write_text(json.dumps(meta, ensure_ascii=False, allow_nan=False), encoding="utf8"); (d / "meta.tmp").rename(d / "meta.json")
-        for f in (p, root / "r" / f"{song}.json", root / "r" / f"{song}.m4a"): f.unlink(missing_ok=True)
-        commit(); put(state="done", song=song)
-    except Exception as x: broke(x, False, put)
+        for f in (p, root / "r" / f"{song}.json"): f.unlink(missing_ok=True)
+        commit(); put(state="done", song=song, made=True)
+    except Exception as x: broke(x, put)

@@ -24,9 +24,9 @@ light = code(modal.Image.debian_slim(python_version="3.12").pip_install("bottle=
 
 
 @app.function(image=engine, volumes={"/data": disk}, cpu=(8, 8), memory=8192, timeout=2700, max_containers=1, scaledown_window=5)
-def process(step, i, src, name):
+def process(step, i, name):
     import sys; sys.path.insert(0, "/app/cloud"); import torch, work; torch.set_num_threads(8)
-    disk.reload(); getattr(work, dict(listen="listen", make="run")[step])("/data", jobs, i, src, name, disk.commit)
+    disk.reload(); getattr(work, dict(listen="listen", make="run")[step])("/data", jobs, i, name, disk.commit)
 
 
 @app.function(image=light, volumes={"/data": disk}, max_containers=1, timeout=600, scaledown_window=120)
