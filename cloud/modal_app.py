@@ -1,4 +1,4 @@
-"""modal deploy cloud/modal_app.py — الموقع، المحرك على كارت شاشة، وقرص دايم للأغاني"""
+"""modal deploy cloud/modal_app.py — الموقع، المحرك على معالج عادي (كارت الشاشة عند Modal محتاج بطاقة دفع)، وقرص دايم للأغاني"""
 import modal
 app = modal.App("daf"); disk = modal.Volume.from_name("daf-songs", create_if_missing=True); jobs = modal.Dict.from_name("daf-jobs", create_if_missing=True)
 SKIP = ["**/.venv", "**/site-data", "**/online", "**/cache", "**/__pycache__"]
@@ -11,13 +11,13 @@ def warm():  # the models live in the image: no download while someone waits
 
 
 code = lambda im: im.add_local_dir("program", "/app/program", ignore=SKIP).add_local_dir("cloud", "/app/cloud", ignore=SKIP)
-engine = code(modal.Image.debian_slim(python_version="3.12").apt_install("ffmpeg").pip_install_from_requirements("program/requirements.txt").run_function(warm))
+engine = code(modal.Image.debian_slim(python_version="3.12").apt_install("ffmpeg").pip_install("torch==2.16.0", "torchaudio==2.11.1", index_url="https://download.pytorch.org/whl/cpu").pip_install_from_requirements("program/requirements.txt").run_function(warm))
 light = code(modal.Image.debian_slim(python_version="3.12").pip_install("bottle==0.13.5"))
 
 
-@app.function(image=engine, volumes={"/data": disk}, gpu="T4", cpu=4, memory=16384, timeout=1200, max_containers=2, scaledown_window=60)
+@app.function(image=engine, volumes={"/data": disk}, cpu=(8, 8), memory=8192, timeout=2700, max_containers=1, scaledown_window=5)
 def process(i, src, name):
-    import sys; sys.path.insert(0, "/app/cloud"); import work
+    import sys; sys.path.insert(0, "/app/cloud"); import torch, work; torch.set_num_threads(8)
     disk.reload(); work.run("/data", jobs, i, src, name, disk.commit)
 
 

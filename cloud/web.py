@@ -4,7 +4,7 @@ from pathlib import Path
 from bottle import Bottle, HTTPResponse, redirect, request, response, static_file
 
 AUDIO = {".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg", ".opus", ".mp4", ".mov", ".webm", ".mkv"}
-LIMIT, STALE, DAYS = 200 << 20, 1500, 180
+LIMIT, STALE, DAYS = 200 << 20, 3 * 3600, 180  # one song at a time, so a queue can wait
 ID = "<i:re:[0-9a-f]{12}>"
 
 
