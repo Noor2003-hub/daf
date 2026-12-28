@@ -1,0 +1,21 @@
+name: export a song
+on:
+  workflow_dispatch:
+    inputs:
+      id: {description: "song id (12 characters)", required: true}
+permissions: {}
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      SONG: ${{ inputs.id }}
+    steps:
+      - run: |
+          [[ "$SONG" =~ ^[0-9a-f]{12}$ ]] || exit 1
+          pip install -q modal==1.7.1
+          mkdir out && for f in meta.json voice.m4a daf.m4a light.m4a; do modal volume get daf-songs "/s/$SONG/$f" "out/$f"; done
+      - uses: actions/upload-artifact@v4
+        with: {name: song, path: out, retention-days: 1}
