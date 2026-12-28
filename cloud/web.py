@@ -1,5 +1,5 @@
 """موقع «دف» على السيرفر: دخول بكلمة سر، رفع، ومكتبة محفوظة. المعالجة نفسها في modal_app.py"""
-import hashlib, hmac, json, os, re, secrets, shutil, time, unicodedata, urllib.parse
+import hashlib, hmac, json, os, re, secrets, shutil, threading, time, unicodedata, urllib.parse
 from pathlib import Path
 import flags, lyrics
 from bottle import Bottle, HTTPResponse, redirect, request, response, static_file
@@ -18,9 +18,9 @@ def title(name):
 
 def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secure=True):
     """root: the lasting disk. jobs: a dict that the worker can also write. start(step, id, title): hand a song to the worker, to listen or to make"""
-    root, site, app = Path(root), Path(site), Bottle(); songs_dir, inbox, review, auth = root / "s", root / "in", root / "r", root / "auth.json"
+    root, site, app = Path(root), Path(site), Bottle(); songs_dir, inbox, review, auth, rated = root / "s", root / "in", root / "r", root / "auth.json", root / "stars.json"
     for d in (songs_dir, inbox, review): d.mkdir(parents=True, exist_ok=True)
-    tries = []; app.catchall = True
+    tries = []; app.catchall = True; writing = threading.Lock()
 
     def fail(m, code=400): return HTTPResponse(json.dumps({"error": m}, ensure_ascii=False), code, {"Content-Type": "application/json"})
     def creds():
@@ -96,8 +96,8 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
         # the disk seen here can be older than the worker's: a job leaves only once its own result is in sight
         there = lambda j: (songs_dir / j["song"] / "meta.json").exists() if j.get("made") else (review / f"{j['song']}.json").exists()
         if any(j["state"] == "done" for j in waiting.values()): reload()
-        out = []
-        for f in songs_dir.glob("*/meta.json"): m = json.loads(f.read_text(encoding="utf8")); out.append(dict(id=m["id"], title=m["title"], bpm=m["bpm"], length=m["length"], state="done", at=m["at"]))
+        out = []; score = stars()
+        for f in songs_dir.glob("*/meta.json"): m = json.loads(f.read_text(encoding="utf8")); out.append(dict(id=m["id"], title=m["title"], bpm=m["bpm"], length=m["length"], state="done", at=m["at"], stars=score.get(m["id"], 0)))
         have = {s["id"] for s in out}; show = []; busy = {k for k, j in waiting.items() if j["state"] in ("wait", "work") or j.get("made")}
         for f in review.glob("*.json"):
             r = json.loads(f.read_text(encoding="utf8"))
@@ -108,7 +108,7 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
                 else: show.append(j | dict(id=k, state="work", step="بحفظ"))
             elif j["state"] != "fail" and now - j["at"] > STALE: j = j | dict(state="fail", step="الأغنية وقفت في النص. جرب تاني"); jobs[k] = j; show.append(j | dict(id=k))
             else: show.append(j | dict(id=k))
-        return {"songs": sorted(show, key=lambda j: -j["at"]) + sorted(out, key=lambda s: -s["at"])}
+        return {"songs": sorted((j for j in show if j["state"] != "review"), key=lambda j: -j["at"]) + sorted(out, key=lambda s: (-s["stars"], -s["at"])) + sorted((j for j in show if j["state"] == "review"), key=lambda j: -j["at"])}
 
     def queue(i, t, step):
         j = jobs.get(i)
@@ -169,6 +169,19 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
         if not f.exists(): reload()
         if not f.exists(): raise fail("الأغنية دي مش في المراجعة", 404)
         return json.loads(f.read_text(encoding="utf8"))
+
+    stars = lambda: json.loads(rated.read_text()) if rated.exists() else {}
+
+    @app.post(f"/api/songs/{ID}/stars")
+    def rate(i):
+        n = (request.json or {}).get("stars")
+        if type(n) is not int or not 0 <= n <= 5: return fail("التقييم من 1 لـ 5")
+        if not (songs_dir / i / "meta.json").exists(): return fail("الأغنية دي مش في المكتبة", 404)
+        with writing:
+            s = stars(); s.pop(i, None)
+            if n: s[i] = n
+            t = rated.with_suffix(".tmp"); t.write_text(json.dumps(s)); t.rename(rated); commit()
+        return {}
 
     def note(r):
         v = lyrics.VID.search(r.get("url") or ""); return NOTES.get(v[1]) if v else None
