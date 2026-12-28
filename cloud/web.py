@@ -96,8 +96,8 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
         # the disk seen here can be older than the worker's: a job leaves only once its own result is in sight
         there = lambda j: (songs_dir / j["song"] / "meta.json").exists() if j.get("made") else (review / f"{j['song']}.json").exists()
         if any(j["state"] == "done" for j in waiting.values()): reload()
-        out = []; score = stars(); hands = claps()
-        for f in songs_dir.glob("*/meta.json"): m = json.loads(f.read_text(encoding="utf8")); out.append(dict(id=m["id"], title=m["title"], bpm=m["bpm"], length=m["length"], state="done", at=m["at"], stars=score.get(m["id"], 0), clap=m["id"] in hands))
+        out = []; score = stars(); hands = claps(); trims = cuts()
+        for f in songs_dir.glob("*/meta.json"): m = json.loads(f.read_text(encoding="utf8")); out.append(dict(id=m["id"], title=m["title"], bpm=m["bpm"], length=m["length"] if m["id"] not in trims else trims[m["id"]][1] - trims[m["id"]][0], cut=trims.get(m["id"]), state="done", at=m["at"], stars=score.get(m["id"], 0), clap=m["id"] in hands))
         have = {s["id"] for s in out}; show = []; busy = {k for k, j in waiting.items() if j["state"] in ("wait", "work") or j.get("made")}
         for f in review.glob("*.json"):
             r = json.loads(f.read_text(encoding="utf8"))
@@ -195,6 +195,22 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
             t = clapped.with_suffix(".tmp"); t.write_text(json.dumps(c)); t.rename(clapped); commit()
         return {}
 
+    trimmed = root / "cut.json"; cuts = lambda: json.loads(trimmed.read_text()) if trimmed.exists() else {}
+
+    @app.post(f"/api/songs/{ID}/cut")
+    def cut(i):
+        """only the two times are kept: the song itself is never shortened"""
+        j, f = request.json or {}, songs_dir / i / "meta.json"
+        if not f.exists(): return fail("الأغنية دي مش في المكتبة", 404)
+        full = json.loads(f.read_text(encoding="utf8"))["length"]; a, b = j.get("from"), j.get("to"); whole = a is None and b is None
+        if not whole:
+            if not all(type(x) in (int, float) and 0 <= x <= full + .1 for x in (a, b)) or b - a < 3: return fail("أقل طول للأغنية بعد القص 3 ثواني")
+        with writing:
+            c = cuts(); c.pop(i, None)
+            if not whole and (a > .05 or b < full - .05): c[i] = [round(a, 2), round(min(b, full), 2)]
+            t = trimmed.with_suffix(".tmp"); t.write_text(json.dumps(c)); t.rename(trimmed); commit()
+        return {}
+
     def note(r):
         v = lyrics.VID.search(r.get("url") or ""); return NOTES.get(v[1]) if v else None
 
@@ -248,7 +264,11 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
 
     @app.delete(f"/api/songs/{ID}")
     def erase(i):
-        shutil.rmtree(songs_dir / i, ignore_errors=True); commit(); return {}
+        shutil.rmtree(songs_dir / i, ignore_errors=True)
+        with writing:
+            for f, d in ((rated, stars()), (clapped, claps()), (trimmed, cuts())):  # the same file uploaded again starts clean
+                if d.pop(i, None) is not None: t = f.with_suffix(".tmp"); t.write_text(json.dumps(d)); t.rename(f)
+        commit(); return {}
 
     @app.get(f"/s/{ID}/<f:re:(meta.json|(voice|daf|light|original).m4a)>")
     def part(i, f):
