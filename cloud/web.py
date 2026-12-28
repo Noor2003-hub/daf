@@ -158,7 +158,10 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
 
     @app.delete(f"/api/jobs/{ID}")
     def dismiss(i):
-        if (jobs.get(i) or {}).get("state") == "fail": jobs.pop(i, None)
+        j = jobs.get(i); jobs.pop(i, None)
+        if j and j["state"] in ("wait", "work") and (review / f"{i}.json").exists():  # cancelled: back to the words, without the file
+            r = pending(i)
+            if r.get("src") and r.get("url"): (inbox / r["src"]).unlink(missing_ok=True); r["src"] = ""; save(r)
         return {}
 
     def pending(i):

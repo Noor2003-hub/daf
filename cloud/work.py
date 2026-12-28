@@ -26,6 +26,18 @@ def words(path, say):
 GHOSTS = ("نانسي قنقر", "اشتركوا في القناة", "اشترك في القناة", "ترجمة", "كلمات أغنية بالعامية المصرية", "Amara.org", "Thanks for watching")
 
 
+class Cancelled(Exception): pass
+
+
+def reporter(jobs, i, name):
+    """put(...) tells the page how far this is, and stops the work if the person cancelled it or started it again"""
+    at = (jobs.get(i) or {}).get("at")
+    def put(**k):
+        if at is None or (jobs.get(i) or {}).get("at") != at: raise Cancelled
+        jobs[i] = dict(title=name, at=at, state="work", step="بجهّز") | k
+    return put
+
+
 def record(root, i, **k):
     f = Path(root) / "r" / f"{i}.json"; r = json.loads(f.read_text(encoding="utf8")) | k
     if k: t = f.with_suffix(".tmp"); t.write_text(json.dumps(r, ensure_ascii=False), encoding="utf8"); t.rename(f)
@@ -44,23 +56,27 @@ def audio(root, i, commit):
 
 def listen(root, jobs, i, name, commit=lambda: None, hear=words):
     """the fallback when nobody has written the words down: hear them"""
-    root = Path(root); at = jobs[i]["at"]; put = lambda **k: jobs.__setitem__(i, dict(title=name, at=at, state="work", step="بجهّز") | k); put()
+    root = Path(root); put = reporter(jobs, i, name)
     try:
+        put()
         import daf
         daf.say = lambda m: put(step=m)
-        lines, length = hear(audio(root, i, commit), daf.say); record(root, i, lines=lines, length=length, by="heard", credit=""); commit(); put(state="done", song=i)
+        lines, length = hear(audio(root, i, commit), daf.say); put(step="بحفظ"); record(root, i, lines=lines, length=length, by="heard", credit=""); commit(); put(state="done", song=i)
+    except Cancelled: return
     except Exception as x: broke(x, put)
 
 
 def broke(x, put):
     print("!!", repr(x), file=sys.stderr, flush=True); m = str(x)[:200]
     if "يوتيوب" in m: m = "يوتيوب رفض التحميل من السيرفر. افتح الأغنية من القايمة وارفع ملفها"
-    put(state="fail", step=m)
+    try: put(state="fail", step=m)
+    except Cancelled: pass
 
 
 def run(root, jobs, i, name, commit=lambda: None):
-    root = Path(root); at = jobs[i]["at"]; put = lambda **k: jobs.__setitem__(i, dict(title=name, at=at, state="work", step="بجهّز") | k); put()
+    root = Path(root); put = reporter(jobs, i, name)
     try:
+        put()
         import daf, pyloudnorm
         daf.say = lambda m: put(step=m)
         p, song = audio(root, i, commit), i
@@ -72,7 +88,9 @@ def run(root, jobs, i, name, commit=lambda: None):
                 r, ch = KIND[n]; subprocess.run([daf.FF, "-v", "error", "-y", "-f", "f32le", "-ar", str(daf.SR), "-ac", "2", "-i", "-", "-c:a", "aac", "-b:a", r, "-ac", str(ch), "-movflags", "+faststart", str(d / f"{n}.m4a")], input=x.T.astype("<f4").tobytes(), check=True)
             meta = dict(id=song, title=name, at=time.time(), bpm=round(b["bpm"], 1), length=b["v"].shape[1] / daf.SR, breaks=b["breaks"], gain=daf.db(-13 - lufs), ogain=daf.db(-13 - olufs) * pk,
                         hits=[[round(t, 4), k, round(x, 3)] for t, k, x in b["hits"]], bars=[round(t, 4) for t in b["bars"]])
+            put(step="بحفظ")
             (d / "meta.tmp").write_text(json.dumps(meta, ensure_ascii=False, allow_nan=False), encoding="utf8"); (d / "meta.tmp").rename(d / "meta.json")
         for f in (p, root / "r" / f"{song}.json"): f.unlink(missing_ok=True)
         commit(); put(state="done", song=song, made=True)
+    except Cancelled: return
     except Exception as x: broke(x, put)
