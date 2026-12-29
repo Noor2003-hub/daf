@@ -29,6 +29,15 @@ def process(step, i, name):
     disk.reload(); getattr(work, dict(listen="listen", make="run")[step])("/data", jobs, i, name, disk.commit)
 
 
+@app.function(image=engine, cpu=(8, 8), memory=8192, timeout=2700, max_containers=1, scaledown_window=5)
+def split(data):
+    """a recording that takes the place of one already in the library: its separated parts and its beat come back, nothing is saved here"""
+    import sys, tempfile, subprocess, io; sys.path.insert(0, "/app/program"); import torch, numpy as np, daf; from pathlib import Path; torch.set_num_threads(8)
+    p = Path(tempfile.mkdtemp()) / "song.m4a"; p.write_bytes(data); y = daf.load(p); st = daf.separate(y); e, n, bpm, fixed = daf.bars(y, st["drums"]); f = io.BytesIO(); np.savez(f, e=e, n=n, bpm=bpm, fixed=fixed); out = {"beat.npz": f.getvalue()}
+    for k in ("vocals", "drums", "bass"): out[k + ".flac"] = subprocess.run([daf.FF, "-v", "error", "-f", "f32le", "-ar", str(daf.SR), "-ac", "2", "-i", "-", "-f", "flac", "-"], input=(st[k] * .5).T.astype("<f4").tobytes(), capture_output=True, check=True).stdout  # half level: nothing clips
+    return out
+
+
 @app.function(image=light, volumes={"/data": disk}, max_containers=1, timeout=600, scaledown_window=120)
 @modal.concurrent(max_inputs=30)
 @modal.wsgi_app()

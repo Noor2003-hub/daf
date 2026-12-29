@@ -1,0 +1,21 @@
+name: separate a recording
+# song.m4a waits on the branch "song"
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: song}
+      - run: |
+          pip install -q modal==1.7.1; mkdir out
+          python -c "
+          import modal
+          for k, v in modal.Function.from_name('daf', 'split').remote(open('song.m4a', 'rb').read()).items(): open('out/' + k, 'wb').write(v)"
+      - uses: actions/upload-artifact@v4
+        with: {name: parts, path: out, retention-days: 1}
