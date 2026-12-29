@@ -21,7 +21,7 @@ jobs:
           pip install -q modal==1.7.1
           v="modal volume"
           if $v get daf-songs "/s/$SONG/edit.json" /tmp/edit.json 2>/dev/null; then echo "edited by hand: not replaced"; exit 1; fi
-          mkdir /tmp/old; for f in meta.json voice.m4a daf.m4a light.m4a original.m4a; do $v get daf-songs "/s/$SONG/$f" "/tmp/old/$f"; $v put -f daf-songs "/tmp/old/$f" "/old/$SONG/$f"; done
+          mkdir /tmp/old; if ! $v get daf-songs "/old/$SONG/meta.json" /tmp/had.json 2>/dev/null; then for f in meta.json voice.m4a daf.m4a light.m4a original.m4a; do $v get daf-songs "/s/$SONG/$f" "/tmp/old/$f"; $v put -f daf-songs "/tmp/old/$f" "/old/$SONG/$f"; done; fi
           for f in voice.m4a original.m4a daf.m4a light.m4a meta.json; do if [ -f "$SONG/$f" ]; then $v put -f daf-songs "$SONG/$f" "/s/$SONG/$f"; fi; done
           if [ -f "$SONG/cut" ]; then  # the trim, at its place in the new recording
             $v get daf-songs /cut.json /tmp/cut.json || echo '{}' > /tmp/cut.json
