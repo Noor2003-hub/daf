@@ -153,7 +153,7 @@ const told=()=>{const v=+$('lv').value;$('lvn').textContent=v?(v>0?'+':'−')+Ma
 const pos=()=>playing?Math.min(from+Math.max(0,ctx.currentTime-t0),Z()):from;
 // hands: a few recorded-length claps laid on the song's beat, as loud as its own taks
 let kit,find;const LEAD=.022,LONG=.4;
-const steady=async s=>{find??=import('./clap.js');const f=await find;if(s.all)return;const c=f.claps({hits:s.orig,bars:s.bars,length:s.length});s.all=c.all;s.pulse=c.on;s.beat??=c.on};
+const steady=async s=>{find??=import('./clap.js');const f=await find;if(s.all)return;const c=s.steady||f.claps({hits:s.orig,bars:s.bars,length:s.length});s.all=c.all;s.pulse=c.on;s.beat??=c.on};
 async function hands(){if(!CLOUD)return null;kit??=fetch('claps.wav').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).catch(e=>{kit=null;throw e});find??=import('./clap.js');const[k,f]=await Promise.all([kit,find]);if(!song.tak){const m=(await raw('daf')).getChannelData(0),peak=t=>{let p=0;for(let i=t*44100|0,e=Math.min(m.length,i+2205);i<e;i++)p=Math.max(p,Math.abs(m[i]));return p},ps=(song.orig.some(h=>h[1]==1)?song.orig.filter(h=>h[1]==1):song.orig).map(h=>peak(h[0])).sort((a,b)=>a-b);song.tak=ps[ps.length*.6|0]||.3;}await steady(song)
  const n=Math.floor(k.duration/LONG+.01);return(c,to,at,from)=>song.beat.map((t,i)=>{const w=t-LEAD-from;if(w<-LEAD||t>Z()-.05)return;const s=new AudioBufferSourceNode(c,{buffer:k}),v=new GainNode(c,{gain:song.tak*(.94+.12*f.which(i,5)/4)});s.connect(v).connect(to);s.start(at+Math.max(0,w),f.which(i,n)*LONG+Math.max(0,-w),LONG);return s}).filter(Boolean)}
 async function play(){if(!song)return;graph();ctx.resume();const me=++token,names=['voice','daf','light',...(side=='B'||buf.original?['original']:[])];$('play').disabled=true;

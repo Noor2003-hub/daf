@@ -19,4 +19,12 @@ jobs:
       - run: |
           [[ "$SONG" =~ ^[0-9a-f]{12}$ ]] || exit 1
           pip install -q modal==1.7.1
-          for f in daf.m4a light.m4a meta.json; do modal volume put -f daf-songs "$SONG/$f" "/s/$SONG/$f"; done
+          v="modal volume"
+          if $v get daf-songs "/s/$SONG/edit.json" /tmp/edit.json 2>/dev/null; then echo "edited by hand: not replaced"; exit 1; fi
+          mkdir /tmp/old; for f in meta.json voice.m4a daf.m4a light.m4a original.m4a; do $v get daf-songs "/s/$SONG/$f" "/tmp/old/$f"; $v put -f daf-songs "/tmp/old/$f" "/old/$SONG/$f"; done
+          for f in voice.m4a original.m4a daf.m4a light.m4a meta.json; do if [ -f "$SONG/$f" ]; then $v put -f daf-songs "$SONG/$f" "/s/$SONG/$f"; fi; done
+          if [ -f "$SONG/cut" ]; then  # the trim, at its place in the new recording
+            $v get daf-songs /cut.json /tmp/cut.json || echo '{}' > /tmp/cut.json
+            python -c "import json,sys; c=json.load(open('/tmp/cut.json')); c[sys.argv[1]]=json.load(open(sys.argv[1]+'/cut')); json.dump(c,open('/tmp/cut.json','w'))" "$SONG"
+            $v put -f daf-songs /tmp/cut.json /cut.json
+          fi
