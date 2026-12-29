@@ -13,5 +13,12 @@ export function pulse({hits,bars}){
   const vote=[0,0,0,0];for(const b of bars)vote[((Math.round((b-d(b))/st)%4)+4)%4]++;const o=vote.indexOf(Math.max(...vote)),out=[];
   for(let n=Math.ceil((T[0]-.08)/st)-4;n*st<end+beat;n++)if(((n%4)+4)%4==o){const t=n*st+d(n*st);if(t>T[0]-.08&&t<end+beat*.6&&t>.03)out.push(t)}
   return out}
+// the same steady claps carried on to both ends of the song, and which of them start switched on: all but the ones where the daf stops for a bar or more
+export function claps({hits,bars,length}){
+  const p=pulse({hits,bars});if(p.length<2)return{all:p,on:p};
+  const g=(p.at(-1)-p[0])/(p.length-1),all=[...p],M=hits.filter(h=>h[1]<2).map(h=>h[0]).sort((a,b)=>a-b);
+  while(all[0]-g>.03)all.unshift(all[0]-g);while(all.at(-1)+g<length-.1)all.push(all.at(-1)+g);
+  const stops=M.slice(1).map((t,i)=>[M[i],t]).filter(([a,b])=>b-a>g*3.5);
+  return{all,on:all.filter(t=>t>M[0]-g*.3&&t<M.at(-1)+g*.6&&!stops.some(([a,b])=>t>a+g*.3&&t<b-g*.3))}}
 // the same few claps in a fixed shuffled order, so playing, seeking and saving all sound alike
 export const which=(i,n)=>((i*7+(i*i%5))%n+n)%n;
