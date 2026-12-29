@@ -149,6 +149,27 @@ def transcribe(drums, bass=None):
     dums = np.array([x[0] for x in res if x[1] == "dum"]); return [x for x in res if x[1] != "ka" or np.abs(dums - x[0]).min() > .02]
 
 
+def by_ear(x):
+    """a second opinion straight from the music (no voice in it), for songs where the stems mix the names up: a dum is a jump in the lows, a tak a jump
+    in the middle, a light hit only in the highs. Each is judged against the loudest of its own kind, so a snare's body never passes for a kick"""
+    x = librosa.to_mono(x); h = 128; S = np.abs(librosa.stft(x, n_fft=1024, hop_length=h)) ** 2; f = librosa.fft_frequencies(sr=SR, n_fft=1024); got = {}
+    for name, lo, hi, jump, near, strong in (("dum", 30, 130, 14, 7.5, .75), ("tak", 1500, 4000, 12, 9, .75), ("ka", 4000, 9000, 9, 12, .5)):
+        e = 10 * np.log10(S[(f >= lo) & (f < hi)].mean(0) + 1e-9); top = np.max([np.roll(e, -k) for k in range(12)], 0); rise = top - np.median([np.roll(e, k) for k in range(4, 13)], 0); rise[:14] = 0; rise[-14:] = 0
+        slope = np.maximum(e - np.roll(e, 5), 0); slope[:14] = 0; pk = np.flatnonzero((slope >= np.max([np.roll(slope, k) for k in range(-22, 23)], 0)) & (np.max([np.roll(rise, k) for k in range(8)], 0) > jump))
+        lv = np.array([e[i:i + 14].max() for i in pk]); ref = np.percentile(lv, strong * 100) if len(lv) else 0; m = lv > ref - near; got[name] = [(i * h / SR, float(l - ref)) for i, l in zip(pk[m], lv[m])]
+    A = attack(x); w = int(.022 * SR / 32); own = lambda t: (max(int(t * SR / 32) - w, 0) + int(A[max(int(t * SR / 32) - w, 0):int(t * SR / 32) + w].argmax())) * 32 / SR
+    ev = []
+    for name, v, c in (("tak", .62, .8), ("dum", 1., .7), ("ka", .11, .5)):  # a kick under a snare takes the snare's time; a light hit under either is not a hit of its own
+        for t, l in got[name]:
+            t = own(t); same = [q for q in ev if abs(q[0] - t) < .04]
+            if name == "ka" and same: continue
+            ev.append((same[0][0] if same else float(t), name, float(v * 10 ** (c * min(l, 2) / 20))))
+    out, last = [], {}
+    for q in sorted(ev):
+        if q[0] - last.get(q[1], -1) > .08: out.append(q); last[q[1]] = q[0]
+    return out
+
+
 def attack(y):
     m = len(y) // 32; r = np.sqrt(np.convolve(np.mean(y[:m * 32].reshape(m, 32) ** 2, 1), np.ones(4) / 4, "same")); r = np.log1p(r / (np.percentile(r, 95) + 1e-9) * 20)
     return np.maximum(np.convolve(r, [1, 1, 0, -1, -1], "same"), 0)
@@ -198,6 +219,8 @@ def build(path, original=False):
     if not path.exists(): raise RuntimeError("الملف مش موجود")
     st, e, n, bpm, fixed = analyse(path); say("بقرا ضربات الدرمز"); v = Pedalboard([HighpassFilter(85)])(st["vocals"], SR); size = v.shape[1]
     ev = transcribe(st["drums"], st.get("bass"))
+    if sum(k == "tak" for _, k, _ in ev) < .15 * sum(k == "dum" for _, k, _ in ev):  # nobody drums a whole song on the dum: the snares were taken for kicks
+        q = by_ear(st["drums"] + st.get("bass", 0)); ev = q if sum(k == "tak" for _, k, _ in q) >= .15 * sum(k == "dum" for _, k, _ in q) else ev
     if len(ev) < 8: raise RuntimeError("الأغنية دي مافيهاش درمز أمشي وراها")
     if 20 * np.log10(np.sqrt(np.mean(v ** 2)) / (np.sqrt(np.mean(sum(st.values()) ** 2)) + 1e-9) + 1e-9) < -35: raise RuntimeError("مالقيتش صوت غنا واضح في الأغنية")  # nothing to level the daf against: the result would be silent
     ix = np.minimum((e * SR).astype(int), size); rms = lambda s: np.array([np.sqrt(np.mean(s[:, i:j] ** 2) + 1e-12) if j > i else 1e-6 for i, j in zip(ix, ix[1:])])

@@ -1,0 +1,22 @@
+name: replace a song's daf
+# the new files wait on the branch "song" as <id>/{daf.m4a,light.m4a,meta.json}; delete the branch afterwards
+on:
+  workflow_dispatch:
+    inputs:
+      id: {description: "song id (12 characters)", required: true}
+permissions: {contents: read}
+jobs:
+  replace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      SONG: ${{ inputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: song}
+      - run: |
+          [[ "$SONG" =~ ^[0-9a-f]{12}$ ]] || exit 1
+          pip install -q modal==1.7.1
+          for f in daf.m4a light.m4a meta.json; do modal volume put -f daf-songs "$SONG/$f" "/s/$SONG/$f"; done

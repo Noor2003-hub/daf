@@ -87,7 +87,7 @@ mark,.key i{color:var(--ink);border-radius:5px;padding:0 5px}.w{background:#ffb3
 const $=i=>document.getElementById(i),C=getComputedStyle(document.documentElement),col=n=>C.getPropertyValue('--'+n).trim(),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const mmss=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'),dB=x=>10**(x/20);
 let ed=null,view=[0,1],draft,edge,ctx,G,bus,song,buf={},src=[],playing=false,from=0,t0=0,side='A',token=0,songs=[],timer,rev;
-const CLOUD=document.documentElement.classList.contains('cloud'),ONLINE=document.documentElement.classList.contains('online'),part=(id,f)=>ONLINE?`s/${id}/${f.replace('.flac','.m4a')}`:`/api/songs/${id}/${f}`;
+const CLOUD=document.documentElement.classList.contains('cloud'),ONLINE=document.documentElement.classList.contains('online'),part=(id,f)=>ONLINE?`s/${id}/${f.replace('.flac','.m4a')}${(v=>v?'?v='+v:'')(songs.find(x=>x.id==id)?.rev)}`:`/api/songs/${id}/${f}`;
 const api=async(u,o)=>{if(o)o.headers={...o.headers,'X-Daf':'1'};const r=await fetch(u,o);if(r.status==401&&CLOUD){location.replace('/login');throw Error('')}const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||'حصلت مشكلة، جرب تاني');return j};
 // library
 async function refresh(){clearTimeout(timer);try{songs=(await api(ONLINE&&!CLOUD?'songs.json':'/api/songs')).songs}catch{$('msg').textContent=ONLINE?'الأغاني ماتحملتش، اعمل ريفريش':'الموقع مقفول. افتح «دف» تاني من الفولدر';timer=setTimeout(refresh,4000);return}

@@ -97,7 +97,7 @@ def make(root, site, jobs, start, commit=lambda: None, reload=lambda: None, secu
         there = lambda j: (songs_dir / j["song"] / "meta.json").exists() if j.get("made") else (review / f"{j['song']}.json").exists()
         if any(j["state"] == "done" for j in waiting.values()): reload()
         out = []; score = stars(); hands = claps(); trims = cuts()
-        for f in songs_dir.glob("*/meta.json"): m = json.loads(f.read_text(encoding="utf8")); out.append(dict(id=m["id"], title=m["title"], bpm=m["bpm"], length=m["length"] if m["id"] not in trims else trims[m["id"]][1] - trims[m["id"]][0], cut=trims.get(m["id"]), edited=(f.parent / "edit.json").exists(), state="done", at=m["at"], stars=score.get(m["id"], 0), clap=m["id"] in hands))
+        for f in songs_dir.glob("*/meta.json"): m = json.loads(f.read_text(encoding="utf8")); out.append(dict(id=m["id"], title=m["title"], bpm=m["bpm"], rev=m.get("rev", 0), length=m["length"] if m["id"] not in trims else trims[m["id"]][1] - trims[m["id"]][0], cut=trims.get(m["id"]), edited=(f.parent / "edit.json").exists(), state="done", at=m["at"], stars=score.get(m["id"], 0), clap=m["id"] in hands))
         have = {s["id"] for s in out}; show = []; busy = {k for k, j in waiting.items() if j["state"] in ("wait", "work") or j.get("made")}
         for f in review.glob("*.json"):
             r = json.loads(f.read_text(encoding="utf8"))
