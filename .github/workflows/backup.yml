@@ -1,0 +1,20 @@
+name: back up everything
+# all songs, edits, stars and trims, without the password file
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - run: |
+          pip install -q modal==1.7.1; mkdir out
+          modal volume get daf-songs /s out/ > /dev/null
+          modal volume get daf-songs /r out/ > /dev/null || true
+          for f in stars clap cut; do modal volume get daf-songs /$f.json out/ > /dev/null || true; done
+          du -sh out; find out -maxdepth 2 | sort
+      - uses: actions/upload-artifact@v4
+        with: {name: backup, path: out, retention-days: 7}
