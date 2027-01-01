@@ -13,7 +13,7 @@ jobs:
       - run: |
           pip install -q modal==1.7.1; mkdir out
           modal volume get daf-songs /s out/ > /dev/null
-          modal volume get daf-songs /r out/ > /dev/null || true
+          modal volume ls daf-songs /; for d in r in; do modal volume ls daf-songs /$d || true; modal volume get daf-songs /$d out/ || true; done
           for f in stars clap cut; do modal volume get daf-songs /$f.json out/ > /dev/null || true; done
           du -sh out; find out -maxdepth 2 | sort
       - uses: actions/upload-artifact@v4
