@@ -1,0 +1,24 @@
+name: make a song
+# the recording waits on the branch "song" as song.<ext>, its name in title.txt
+on: workflow_dispatch
+permissions: {contents: read}
+concurrency: make
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {ref: song, path: recording}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/cache@v4
+        with: {path: ~/.cache/torch, key: models-1}
+      - run: |
+          sudo apt-get -qq update; sudo apt-get -qq install -y ffmpeg > /dev/null
+          pip install -q torch==2.16.0 torchaudio==2.11.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -r program/requirements.txt
+          nproc; python cloud/one.py recording/song.* "$(cat recording/title.txt)" out
+      - uses: actions/upload-artifact@v4
+        with: {name: made, path: out/s, retention-days: 3}
