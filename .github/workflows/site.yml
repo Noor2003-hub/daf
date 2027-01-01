@@ -1,0 +1,29 @@
+name: publish the site
+on:
+  push:
+    branches: [main, library]
+  workflow_dispatch:
+    inputs:
+      reset: {description: "forget the password (the next visitor chooses a new one)", type: boolean, default: false}
+permissions: {contents: read}
+concurrency: site
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - id: key
+        run: if [ -n "$CLOUDFLARE_API_TOKEN" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "::warning::CLOUDFLARE_API_TOKEN is not in the repository secrets yet"; fi
+      - if: steps.key.outputs.ok
+        uses: actions/checkout@v4
+        with: {ref: main}
+      - if: steps.key.outputs.ok
+        uses: actions/checkout@v4
+        with: {ref: library, path: library}
+      - if: steps.key.outputs.ok
+        run: |
+          python3 web/build.py library; node web/account.mjs; cd web
+          npx -y wrangler@4.177.0 deploy ${{ inputs.reset && format('--var RESET:{0}', github.run_id) || '' }}
