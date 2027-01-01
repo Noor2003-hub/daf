@@ -1,0 +1,18 @@
+name: why is the site down
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - run: |
+          pip install -q -U modal; echo "== apps"; modal app list || true
+          echo "== billing"; modal billing --help | tail -12 || true; modal billing report --for "last month" || true; modal billing report --for "this month" || true
+          echo "== call"; timeout 120 python -c "
+          import modal
+          try: modal.Function.from_name('daf', 'split').remote(b'')
+          except BaseException as e: print(type(e).__name__, str(e)[:600])" || true
